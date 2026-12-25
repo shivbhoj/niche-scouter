@@ -38,17 +38,20 @@ model Market {
 }
 
 model Niche {
-  id          String   @id @default(cuid())
-  marketId    String
-  market      Market   @relation(fields: [marketId], references: [id], onDelete: Cascade)
-  rank        Int
-  name        String
-  teaser      String
-  demand      Int
-  revenue     String
-  revenueNote String
-  reportJson  String
-  unlocks     Unlock[]
+  id              String    @id @default(cuid())
+  marketId        String
+  market          Market    @relation(fields: [marketId], references: [id], onDelete: Cascade)
+  rank            Int
+  name            String
+  teaser          String
+  demand          Int
+  revenue         String
+  revenueNote     String
+  reportJson      String
+  editorialStatus String    @default("DRAFT") // DRAFT | IN_REVIEW | APPROVED
+  reviewerId      String?
+  reviewedAt      DateTime?
+  unlocks         Unlock[]
 
   @@unique([marketId, rank])
 }

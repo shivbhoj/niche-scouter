@@ -256,6 +256,9 @@ export async function generateMarket(marketId: string, query: string) {
             revenue: n.revenue,
             revenueNote: n.revenueNote,
             reportJson: JSON.stringify(n),
+            editorialStatus: "DRAFT",
+            reviewerId: null,
+            reviewedAt: null,
           },
         })
       ),

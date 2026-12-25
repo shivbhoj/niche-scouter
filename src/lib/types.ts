@@ -1,3 +1,5 @@
+export type EditorialStatus = "DRAFT" | "IN_REVIEW" | "APPROVED";
+
 export interface NicheTeaser {
   id: string;
   rank: number;
@@ -6,6 +8,9 @@ export interface NicheTeaser {
   demand: number;
   revenue: string;
   revenueNote: string;
+  editorialStatus: EditorialStatus;
+  reviewerId: string | null;
+  reviewedAt: string | null;
 }
 
 export interface NicheReport extends NicheTeaser {
@@ -27,8 +32,11 @@ export interface NicheReport extends NicheTeaser {
 }
 
 // The part of a NicheReport the AI (or seed data) is responsible for
-// producing, before we attach db id/rank.
-export type NicheReportContent = Omit<NicheReport, "id" | "rank">;
+// producing, before we attach db id/rank and editorial review metadata.
+export type NicheReportContent = Omit<
+  NicheReport,
+  "id" | "rank" | "editorialStatus" | "reviewerId" | "reviewedAt"
+>;
 
 // Shape shared by both the bundled seed data and AI-generated output:
 // most fields are [string, string, ...] tuples rather than objects,

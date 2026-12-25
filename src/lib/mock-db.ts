@@ -29,6 +29,9 @@ interface NicheRecord {
   revenue: string;
   revenueNote: string;
   reportJson: string;
+  editorialStatus: string;
+  reviewerId: string | null;
+  reviewedAt: Date | null;
 }
 
 interface UnlockRecord {
@@ -80,6 +83,7 @@ class InMemoryDatabase {
         const rank = idx + 1;
         const nicheId = `niche_${marketId}_${rank}`;
         const content = fromSeed(rn);
+        const isPreApproved = rank === 1;
         this.niches.set(nicheId, {
           id: nicheId,
           marketId,
@@ -90,6 +94,9 @@ class InMemoryDatabase {
           revenue: rn.revenue,
           revenueNote: rn.revenueNote,
           reportJson: JSON.stringify(content),
+          editorialStatus: isPreApproved ? "APPROVED" : "DRAFT",
+          reviewerId: isPreApproved ? "editor@nichescouter.com" : null,
+          reviewedAt: isPreApproved ? now : null,
         });
       });
     }
@@ -283,15 +290,37 @@ class InMemoryDatabase {
         revenue: string;
         revenueNote: string;
         reportJson: string;
+        editorialStatus?: string;
+        reviewerId?: string | null;
+        reviewedAt?: Date | null;
       };
     }) => {
       const id = makeId("niche");
       const niche: NicheRecord = {
         id,
-        ...args.data,
+        marketId: args.data.marketId,
+        rank: args.data.rank,
+        name: args.data.name,
+        teaser: args.data.teaser,
+        demand: args.data.demand,
+        revenue: args.data.revenue,
+        revenueNote: args.data.revenueNote,
+        reportJson: args.data.reportJson,
+        editorialStatus: args.data.editorialStatus ?? "DRAFT",
+        reviewerId: args.data.reviewerId ?? null,
+        reviewedAt: args.data.reviewedAt ?? null,
       };
       this.niches.set(id, niche);
       return { ...niche };
+    },
+    update: async (args: {
+      where: { id: string };
+      data: Partial<Omit<NicheRecord, "id" | "marketId" | "rank">>;
+    }) => {
+      const n = this.niches.get(args.where.id);
+      if (!n) throw new Error(`Niche not found: ${args.where.id}`);
+      Object.assign(n, args.data);
+      return { ...n };
     },
   };
 
