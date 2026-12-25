@@ -1,10 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/current-user";
 import { getStripe, PLANS, isPlanId } from "@/lib/stripe";
+import { checkoutLimiter } from "@/lib/rate-limit";
 
 export async function POST(req: NextRequest) {
   const user = await getCurrentUser();
   if (!user) return NextResponse.json({ error: "sign in required" }, { status: 401 });
+
+  const limit = checkoutLimiter.check(`user:${user.id}`);
+  if (!limit.ok) {
+    return NextResponse.json(
+      { error: "Too many checkout requests. Please try again shortly." },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfter) } }
+    );
+  }
 
   const body = await req.json().catch(() => ({}));
   const plan = String(body?.plan ?? "");
