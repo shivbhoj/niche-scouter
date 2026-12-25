@@ -85,3 +85,53 @@ button {
 .opt-hover:hover {
   border-color: var(--ink) !important;
 }
+
+.studio-editor {
+  min-height: 300px;
+  outline: none;
+  font-size: 15px;
+  line-height: 1.7;
+  color: var(--ink);
+}
+
+.studio-editor h2 {
+  font-family: var(--font-serif), Georgia, serif;
+  font-weight: 400;
+  font-size: 26px;
+  line-height: 1.2;
+  margin: 18px 0 10px;
+}
+
+.studio-editor h3 {
+  font-size: 16px;
+  font-weight: 600;
+  margin: 16px 0 8px;
+}
+
+.studio-editor p {
+  margin: 0 0 12px;
+}
+
+.studio-editor ul,
+.studio-editor ol {
+  margin: 8px 0 14px;
+  padding-left: 22px;
+}
+
+.studio-editor li {
+  margin-bottom: 6px;
+}
+
+.studio-editor blockquote {
+  margin: 12px 0;
+  padding: 8px 14px;
+  border-left: 2px solid var(--ink);
+  color: var(--ink-soft);
+  background: var(--bg);
+}
+
+.studio-editor a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

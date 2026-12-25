@@ -4,13 +4,18 @@ import { getCurrentUser } from "@/lib/current-user";
 import { unlockNiche } from "@/lib/credits";
 import type { NicheReport, NicheReportContent } from "@/lib/types";
 import { ReportView } from "@/components/report-view";
+import { serializeDraft } from "@/lib/content-studio/types";
+import { getAdapterStatuses } from "@/lib/content-studio/publishers";
 
 export default async function ReportPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ marketId: string; rank: string }>;
+  searchParams: Promise<{ draft?: string }>;
 }) {
   const { marketId, rank: rankStr } = await params;
+  const { draft: initialDraftId } = await searchParams;
   const rank = Number(rankStr);
   if (!Number.isInteger(rank)) redirect("/");
 
@@ -38,5 +43,19 @@ export default async function ReportPage({
   }
   const report: NicheReport = { id: niche.id, rank: niche.rank, ...content };
 
-  return <ReportView report={report} query={market.query} marketId={marketId} />;
+  const savedDraftRows = await db.contentDraft.findMany({
+    where: { userId: user.id, nicheId: niche.id },
+    orderBy: { updatedAt: "desc" },
+  });
+
+  return (
+    <ReportView
+      report={report}
+      query={market.query}
+      marketId={marketId}
+      initialDrafts={savedDraftRows.map(serializeDraft)}
+      initialDraftId={initialDraftId ?? null}
+      adapters={getAdapterStatuses()}
+    />
+  );
 }

@@ -10,6 +10,7 @@ export const db = new PrismaClient({ datasources: { db: { url } } });
 
 export async function resetDb() {
   // Order matters: children before parents.
+  await db.contentDraft.deleteMany();
   await db.unlock.deleteMany();
   await db.creditTxn.deleteMany();
   await db.niche.deleteMany();
