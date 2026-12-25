@@ -85,3 +85,9 @@ button {
 .opt-hover:hover {
   border-color: var(--ink) !important;
 }
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
