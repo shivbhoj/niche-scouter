@@ -80,7 +80,7 @@ data. See `.env.example` for the full list.
 | `DATABASE_URL` | Yes | Postgres connection string. On serverless, point at a **pooler** — a connection per invocation exhausts Postgres |
 | `DIRECT_URL` | Yes | Unpooled connection for migrations, which need a real session |
 | `TEST_DATABASE_URL` | For tests | Throwaway DB, dropped and rebuilt per run; name must contain `test` |
-| `AUTH_SECRET` | Yes | Set any random 32+ char string (`openssl rand -base64 32`) |
+| `AUTH_SECRET` | Yes | Auth fails closed without it (no fallback). Generate a unique 32+ char secret with `npx auth secret` or `openssl rand -base64 32` |
 | `ANTHROPIC_API_KEY` | No | Live search only works for the 4 example topics on the homepage (bundled data); any other topic returns a clear "set ANTHROPIC_API_KEY" error instead of fabricating data |
 | `ANTHROPIC_MODEL` | No | Defaults to `claude-sonnet-5`; override if that id ages out |
 | `STRIPE_SECRET_KEY` | No | The paywall modal shows "Payments aren't configured yet" instead of starting checkout |
