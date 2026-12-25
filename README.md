@@ -86,6 +86,8 @@ data. See `.env.example` for the full list.
 | `STRIPE_SECRET_KEY` | No | The paywall modal shows "Payments aren't configured yet" instead of starting checkout |
 | `STRIPE_WEBHOOK_SECRET` | No | Needed for the webhook to grant credits reliably; the synchronous confirm route (`/api/checkout/confirm`) still grants credits on the user's redirect back from Stripe, so checkout works without it in dev — just less resilient to a dropped connection |
 | `NEXT_PUBLIC_APP_URL` | No | Defaults to the request's own host; set explicitly in production |
+| `TRUSTED_PROXY_HEADER` | No | Single-value client IP header set by your edge proxy (e.g. `cf-connecting-ip`, `x-vercel-forwarded-for`). Takes precedence over `TRUSTED_PROXY_HOPS` |
+| `TRUSTED_PROXY_HOPS` | No | Number of trusted reverse proxies appending to `x-forwarded-for` (defaults to `0`). When `0` and `TRUSTED_PROXY_HEADER` is unset, forwarded headers are ignored |
 
 ### Wiring up Stripe locally
 
@@ -166,6 +168,8 @@ that path is metered while everything else stays free:
   Re-opening a topic that has already been scouted is a plain database
   read — unmetered, matching the "searching is always free" pricing.
 - **Sign-in attempts** are throttled per IP to slow credential stuffing.
+- **Checkout session creation** (`POST /api/checkout`) is throttled per authenticated user (20 requests/hour) and returns HTTP 429 with `Retry-After`.
+- **Trusted proxy IP resolution**: `clientKey` ignores `x-forwarded-for` and `x-real-ip` by default (`TRUSTED_PROXY_HOPS=0`) so spoofed headers cannot bypass IP limits. Behind a reverse proxy or CDN, set either `TRUSTED_PROXY_HEADER` (e.g. `cf-connecting-ip` or `x-vercel-forwarded-for`) or `TRUSTED_PROXY_HOPS` to match your proxy count.
 - Query strings are normalized (case, whitespace, length) before being
   used as the market cache key, so trivial variants can't be used to force
   duplicate paid generations of a market that already exists.
