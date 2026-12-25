@@ -47,6 +47,23 @@ interface CreditTxnRecord {
   createdAt: Date;
 }
 
+interface ContentDraftRecord {
+  id: string;
+  userId: string;
+  nicheId: string;
+  title: string;
+  channelType: string;
+  body: string;
+  channelVariantsJson: string;
+  sourceSeedJson: string;
+  approvalStatus: string;
+  approvedAt: Date | null;
+  publishedAt: Date | null;
+  publishHistoryJson: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 function makeId(prefix: string) {
   return `${prefix}_${Math.random().toString(36).substring(2, 9)}_${Date.now().toString(36)}`;
 }
@@ -57,6 +74,7 @@ class InMemoryDatabase {
   niches: Map<string, NicheRecord> = new Map();
   unlocks: Map<string, UnlockRecord> = new Map();
   creditTxns: Map<string, CreditTxnRecord> = new Map();
+  contentDrafts: Map<string, ContentDraftRecord> = new Map();
 
   constructor() {
     this.seed();
@@ -402,6 +420,161 @@ class InMemoryDatabase {
       };
       this.creditTxns.set(id, record);
       return { ...record };
+    },
+  };
+
+  contentDraft = {
+    findUnique: async (args: {
+      where: { id: string };
+      include?: { niche?: boolean | { include?: { market?: boolean } } };
+    }) => {
+      const found = this.contentDrafts.get(args.where.id);
+      if (!found) return null;
+      if (args.include?.niche) {
+        const niche = this.niches.get(found.nicheId);
+        let market: MarketRecord | undefined;
+        if (niche && typeof args.include.niche === "object" && args.include.niche.include?.market) {
+          market = this.markets.get(niche.marketId);
+        }
+        return {
+          ...found,
+          niche: niche ? { ...niche, market: market ? { ...market } : undefined } : null,
+        };
+      }
+      return { ...found };
+    },
+    findFirst: async (args: {
+      where: { id?: string; userId?: string; nicheId?: string };
+    }) => {
+      for (const d of this.contentDrafts.values()) {
+        if (args.where.id && d.id !== args.where.id) continue;
+        if (args.where.userId && d.userId !== args.where.userId) continue;
+        if (args.where.nicheId && d.nicheId !== args.where.nicheId) continue;
+        return { ...d };
+      }
+      return null;
+    },
+    findMany: async (args: {
+      where?: { userId?: string; nicheId?: string };
+      orderBy?: { updatedAt?: "desc" | "asc"; createdAt?: "desc" | "asc" };
+      include?: { niche?: boolean | { include?: { market?: boolean } } };
+    }) => {
+      let list = Array.from(this.contentDrafts.values());
+      if (args.where?.userId) {
+        list = list.filter((d) => d.userId === args.where!.userId);
+      }
+      if (args.where?.nicheId) {
+        list = list.filter((d) => d.nicheId === args.where!.nicheId);
+      }
+      if (args.orderBy?.updatedAt) {
+        const dir = args.orderBy.updatedAt === "asc" ? 1 : -1;
+        list.sort((a, b) => dir * (a.updatedAt.getTime() - b.updatedAt.getTime()));
+      } else if (args.orderBy?.createdAt) {
+        const dir = args.orderBy.createdAt === "asc" ? 1 : -1;
+        list.sort((a, b) => dir * (a.createdAt.getTime() - b.createdAt.getTime()));
+      }
+      if (args.include?.niche) {
+        return list.map((d) => {
+          const niche = this.niches.get(d.nicheId);
+          let market: MarketRecord | undefined;
+          if (niche && typeof args.include!.niche === "object" && args.include!.niche.include?.market) {
+            market = this.markets.get(niche.marketId);
+          }
+          return {
+            ...d,
+            niche: niche ? { ...niche, market: market ? { ...market } : undefined } : null,
+          };
+        });
+      }
+      return list.map((d) => ({ ...d }));
+    },
+    create: async (args: {
+      data: {
+        userId: string;
+        nicheId: string;
+        title: string;
+        channelType?: string;
+        body: string;
+        channelVariantsJson?: string;
+        sourceSeedJson: string;
+        approvalStatus?: string;
+        approvedAt?: Date | null;
+        publishedAt?: Date | null;
+        publishHistoryJson?: string;
+      };
+    }) => {
+      const id = makeId("draft");
+      const now = new Date();
+      const record: ContentDraftRecord = {
+        id,
+        userId: args.data.userId,
+        nicheId: args.data.nicheId,
+        title: args.data.title,
+        channelType: args.data.channelType ?? "blog",
+        body: args.data.body,
+        channelVariantsJson: args.data.channelVariantsJson ?? "{}",
+        sourceSeedJson: args.data.sourceSeedJson,
+        approvalStatus: args.data.approvalStatus ?? "draft",
+        approvedAt: args.data.approvedAt ?? null,
+        publishedAt: args.data.publishedAt ?? null,
+        publishHistoryJson: args.data.publishHistoryJson ?? "[]",
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.contentDrafts.set(id, record);
+      return { ...record };
+    },
+    update: async (args: {
+      where: { id: string };
+      data: Partial<
+        Pick<
+          ContentDraftRecord,
+          | "title"
+          | "channelType"
+          | "body"
+          | "channelVariantsJson"
+          | "sourceSeedJson"
+          | "approvalStatus"
+          | "approvedAt"
+          | "publishedAt"
+          | "publishHistoryJson"
+        >
+      >;
+    }) => {
+      const existing = this.contentDrafts.get(args.where.id);
+      if (!existing) throw new Error(`ContentDraft not found: ${args.where.id}`);
+      const updated: ContentDraftRecord = {
+        ...existing,
+        ...args.data,
+        updatedAt: new Date(),
+      };
+      this.contentDrafts.set(args.where.id, updated);
+      return { ...updated };
+    },
+    delete: async (args: { where: { id: string } }) => {
+      const existing = this.contentDrafts.get(args.where.id);
+      if (!existing) throw new Error(`ContentDraft not found: ${args.where.id}`);
+      this.contentDrafts.delete(args.where.id);
+      return { ...existing };
+    },
+    deleteMany: async (args?: { where?: { userId?: string; nicheId?: string } }) => {
+      let count = 0;
+      for (const [id, d] of this.contentDrafts.entries()) {
+        if (args?.where?.userId && d.userId !== args.where.userId) continue;
+        if (args?.where?.nicheId && d.nicheId !== args.where.nicheId) continue;
+        this.contentDrafts.delete(id);
+        count++;
+      }
+      return { count };
+    },
+    count: async (args?: { where?: { userId?: string; nicheId?: string } }) => {
+      let count = 0;
+      for (const d of this.contentDrafts.values()) {
+        if (args?.where?.userId && d.userId !== args.where.userId) continue;
+        if (args?.where?.nicheId && d.nicheId !== args.where.nicheId) continue;
+        count++;
+      }
+      return count;
     },
   };
 

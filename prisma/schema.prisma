@@ -19,8 +19,9 @@ model User {
   passwordHash String
   credits      Int          @default(2)
   createdAt    DateTime     @default(now())
-  unlocks      Unlock[]
-  creditTxns   CreditTxn[]
+  unlocks       Unlock[]
+  creditTxns    CreditTxn[]
+  contentDrafts ContentDraft[]
 }
 
 // One row per distinct topic a user has scouted. Acts as a cache so
@@ -47,8 +48,9 @@ model Niche {
   demand      Int
   revenue     String
   revenueNote String
-  reportJson  String
-  unlocks     Unlock[]
+  reportJson    String
+  unlocks       Unlock[]
+  contentDrafts ContentDraft[]
 
   @@unique([marketId, rank])
 }
@@ -80,4 +82,26 @@ model CreditTxn {
   // The ledger is read per-user (balance audits, history) and only ever
   // grows. Without this the scan is the whole table.
   @@index([userId])
+}
+
+model ContentDraft {
+  id                  String    @id @default(cuid())
+  userId              String
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  nicheId             String
+  niche               Niche     @relation(fields: [nicheId], references: [id], onDelete: Cascade)
+  title               String
+  channelType         String    @default("blog") // blog | newsletter | linkedin | x | video_script
+  body                String
+  channelVariantsJson String    @default("{}")
+  sourceSeedJson      String
+  approvalStatus      String    @default("draft") // draft | in_review | approved | published
+  approvedAt          DateTime?
+  publishedAt         DateTime?
+  publishHistoryJson  String    @default("[]")
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  @@index([userId, nicheId])
+  @@index([userId, updatedAt])
 }
