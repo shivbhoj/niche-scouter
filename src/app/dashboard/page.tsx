@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/current-user";
 import { db } from "@/lib/db";
 import { AddCreditsButton } from "@/components/add-credits-button";
+import { BrandVoiceManager } from "@/components/brand-voice-manager";
 
 function formatDate(d: Date) {
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
@@ -69,6 +70,8 @@ export default async function DashboardPage() {
           </Link>
         </div>
       )}
+
+      <BrandVoiceManager />
     </main>
   );
 }

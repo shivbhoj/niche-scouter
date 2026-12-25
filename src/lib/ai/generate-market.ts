@@ -5,6 +5,12 @@ import { fromSeed } from "./from-seed";
 import { aiMarketSchema, normalizeNiche, MAX_NICHES } from "./schema";
 import { extractJson } from "./extract-json";
 import { addUsage, emptyUsage, formatUsage, type GenerationUsage } from "./cost";
+import {
+  buildBrandVoicePromptSection,
+  lintMarketNiches,
+  type BannedTermViolation,
+  type BrandVoiceProfileData,
+} from "@/lib/brand-voice";
 import type { NicheReportContent } from "@/lib/types";
 
 /**
@@ -89,6 +95,31 @@ Return exactly 4 niches, ranked best-first by how underserved and viable they ar
 /** Raised for problems whose text is safe to show an end user. */
 class UserFacingError extends Error {}
 
+/** Raised when generated report copy contains terms forbidden by the brand voice profile. */
+export class BrandVoiceLintError extends Error {
+  violations: BannedTermViolation[];
+
+  constructor(violations: BannedTermViolation[]) {
+    const summary = violations
+      .map((v) => `"${v.term}" (in ${v.locations.join(", ")})`)
+      .join("; ");
+    super(`Brand voice lint failed — banned terms detected: ${summary}`);
+    this.name = "BrandVoiceLintError";
+    this.violations = violations;
+  }
+}
+
+/**
+ * Build the system prompt for market research.
+ * When no brandVoice profile is provided, returns the exact default SYSTEM_PROMPT.
+ */
+export function buildSystemPrompt(
+  brandVoice?: BrandVoiceProfileData | null
+): string {
+  const voiceSection = buildBrandVoicePromptSection(brandVoice);
+  return voiceSection ? `${SYSTEM_PROMPT}\n${voiceSection}` : SYSTEM_PROMPT;
+}
+
 function textOf(response: Anthropic.Message): string {
   return response.content
     .filter((b): b is Anthropic.TextBlock => b.type === "text")
@@ -104,6 +135,21 @@ export function parseMarketResponse(text: string): NicheReportContent[] {
     .map((n) => fromSeed(normalizeNiche(n)));
 }
 
+/** Parse, validate, and run post-generation banned-term linting when a brand voice profile is active. */
+export function parseAndLintMarketResponse(
+  text: string,
+  brandVoice?: BrandVoiceProfileData | null
+): NicheReportContent[] {
+  const niches = parseMarketResponse(text);
+  if (brandVoice?.bannedTerms?.length) {
+    const violations = lintMarketNiches(niches, brandVoice.bannedTerms);
+    if (violations.length > 0) {
+      throw new BrandVoiceLintError(violations);
+    }
+  }
+  return niches;
+}
+
 /**
  * Run one turn to completion, resuming across `pause_turn` boundaries.
  *
@@ -116,14 +162,15 @@ async function runTurn(
   client: Anthropic,
   messages: Anthropic.MessageParam[],
   tools: Anthropic.ToolUnion[],
-  usage: GenerationUsage
+  usage: GenerationUsage,
+  systemPrompt: string
 ): Promise<Anthropic.Message> {
   for (let resume = 0; resume <= MAX_PAUSE_RESUMES; resume++) {
     const stream = client.messages.stream(
       {
         model: MODEL,
         max_tokens: MAX_OUTPUT_TOKENS,
-        system: SYSTEM_PROMPT,
+        system: systemPrompt,
         tools,
         messages,
       },
@@ -154,20 +201,31 @@ export interface ResearchResult {
  * produce. Exported so the validation script can report real economics
  * without reimplementing the pipeline.
  */
-export async function researchMarket(query: string): Promise<ResearchResult> {
+export async function researchMarket(
+  query: string,
+  brandVoice?: BrandVoiceProfileData | null
+): Promise<ResearchResult> {
   const usage = emptyUsage();
-  const niches = await generateViaAi(query, usage);
+  const niches = await generateViaAi(query, usage, brandVoice);
   return { niches, usage };
 }
 
-async function generateViaAi(
-  query: string,
-  usage: GenerationUsage = emptyUsage()
-): Promise<NicheReportContent[]> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey) throw new Error("ANTHROPIC_API_KEY not configured");
-  const client = new Anthropic({ apiKey });
+export type TextTurnRunner = (
+  messages: Anthropic.MessageParam[],
+  tools: Anthropic.ToolUnion[],
+  systemPrompt: string
+) => Promise<string>;
 
+/**
+ * Execute the bounded generation + repair loop (handles both JSON schema
+ * validation errors and brand-voice banned-term lint failures).
+ */
+export async function executeGenerationLoop(
+  query: string,
+  runTextTurn: TextTurnRunner,
+  brandVoice?: BrandVoiceProfileData | null
+): Promise<NicheReportContent[]> {
+  const systemPrompt = buildSystemPrompt(brandVoice);
   const messages: Anthropic.MessageParam[] = [
     {
       role: "user",
@@ -177,45 +235,67 @@ async function generateViaAi(
 
   let lastError: unknown;
 
-  try {
-    for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt++) {
-      // Only the first pass searches; repair turns reshape text the
-      // model has already produced, so they need no tools.
-      const tools: Anthropic.ToolUnion[] =
-        attempt === 0
-          ? [{ type: "web_search_20260209", name: "web_search", max_uses: 10 }]
-          : [];
+  for (let attempt = 0; attempt <= MAX_REPAIR_ATTEMPTS; attempt++) {
+    // Only the first pass searches; repair turns reshape text the
+    // model has already produced, so they need no tools.
+    const tools: Anthropic.ToolUnion[] =
+      attempt === 0
+        ? [{ type: "web_search_20260209", name: "web_search", max_uses: 10 }]
+        : [];
 
-      const response = await runTurn(client, messages, tools, usage);
-      const text = textOf(response);
+    const text = await runTextTurn(messages, tools, systemPrompt);
 
-      try {
-        return parseMarketResponse(text);
-      } catch (err) {
-        lastError = err;
-        if (attempt === MAX_REPAIR_ATTEMPTS) break;
+    try {
+      return parseAndLintMarketResponse(text, brandVoice);
+    } catch (err) {
+      lastError = err;
+      if (attempt === MAX_REPAIR_ATTEMPTS) break;
 
-        // Show the model exactly what was wrong with its own output and
-        // ask for a corrected body. Cheaper and far more reliable than
-        // throwing away a completed research run.
-        console.warn(
-          `[generateMarket] attempt ${attempt + 1} failed validation for ${JSON.stringify(query)}; asking model to repair`,
-          err instanceof Error ? err.message : err
-        );
-        messages.push({ role: "assistant", content: text.slice(0, 20000) });
-        messages.push({
-          role: "user",
-          content:
-            `That response did not validate: ${err instanceof Error ? err.message : String(err)}\n\n` +
+      const isLintFailure = err instanceof BrandVoiceLintError;
+      // Show the model exactly what was wrong with its own output and
+      // ask for a corrected body. Cheaper and far more reliable than
+      // throwing away a completed research run.
+      console.warn(
+        `[generateMarket] attempt ${attempt + 1} failed ${isLintFailure ? "brand voice lint" : "validation"} for ${JSON.stringify(query)}; asking model to repair`,
+        err instanceof Error ? err.message : err
+      );
+      messages.push({ role: "assistant", content: text.slice(0, 20000) });
+      messages.push({
+        role: "user",
+        content: isLintFailure
+          ? `That response violated the brand voice banned-terms policy: ${err.message}\n\n` +
+            `Rewrite every offending phrase to completely remove all banned terms while preserving the research findings, tone, and exact JSON schema. ` +
+            `Return the corrected JSON object only — no commentary, no markdown fences.`
+          : `That response did not validate: ${err instanceof Error ? err.message : String(err)}\n\n` +
             `Return the corrected JSON object only — no commentary, no markdown fences. ` +
             `Keep the research findings identical; fix only the structure.`,
-        });
-      }
+      });
     }
+  }
 
-    throw lastError instanceof Error
-      ? lastError
-      : new Error("Model output failed validation");
+  throw lastError instanceof Error
+    ? lastError
+    : new Error("Model output failed validation");
+}
+
+async function generateViaAi(
+  query: string,
+  usage: GenerationUsage = emptyUsage(),
+  brandVoice?: BrandVoiceProfileData | null
+): Promise<NicheReportContent[]> {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey) throw new Error("ANTHROPIC_API_KEY not configured");
+  const client = new Anthropic({ apiKey });
+
+  try {
+    return await executeGenerationLoop(
+      query,
+      async (messages, tools, systemPrompt) => {
+        const response = await runTurn(client, messages, tools, usage, systemPrompt);
+        return textOf(response);
+      },
+      brandVoice
+    );
   } finally {
     // Log even on failure — a failed generation still costs money, and
     // that is exactly the case worth noticing.
@@ -229,12 +309,16 @@ function generateViaSeed(query: string): NicheReportContent[] | null {
   return seed.map((n) => fromSeed(n));
 }
 
-export async function generateMarket(marketId: string, query: string) {
+export async function generateMarket(
+  marketId: string,
+  query: string,
+  brandVoice?: BrandVoiceProfileData | null
+) {
   try {
     let niches: NicheReportContent[] | null = null;
 
     if (process.env.ANTHROPIC_API_KEY) {
-      niches = await generateViaAi(query);
+      niches = await generateViaAi(query, emptyUsage(), brandVoice);
     } else {
       niches = generateViaSeed(query);
       if (!niches) {

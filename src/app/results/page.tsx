@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAppUi } from "@/lib/app-ui";
+import { BrandVoiceSelector } from "@/components/brand-voice-selector";
 
 interface NicheTeaser {
   id: string;
@@ -43,12 +44,14 @@ export default function ResultsPage() {
 function ResultsView() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { me, openAuth, openPaywall } = useAppUi();
+  const { me, openAuth, openPaywall, activeVoiceId, activeVoice } = useAppUi();
 
   const qParam = searchParams.get("q");
   const marketParam = searchParams.get("market");
+  const voiceParam = searchParams.get("voice");
   const revealParam = searchParams.get("reveal");
   const paywallParam = searchParams.get("paywall");
+  const effectiveVoiceId = voiceParam || activeVoiceId || null;
 
   const [query, setQuery] = useState(qParam ?? "");
   const [inputValue, setInputValue] = useState("");
@@ -72,10 +75,14 @@ function ResultsView() {
       const q = qParam?.trim() || "home coffee equipment";
       setQuery(q);
       try {
+        const payload: { query: string; brandVoiceProfileId?: string } = { query: q };
+        if (effectiveVoiceId) {
+          payload.brandVoiceProfileId = effectiveVoiceId;
+        }
         const res = await fetch("/api/search", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ query: q }),
+          body: JSON.stringify(payload),
         });
         const data = await res.json().catch(() => ({}));
         if (cancelled) return;
@@ -97,7 +104,7 @@ function ResultsView() {
     return () => {
       cancelled = true;
     };
-  }, [qParam, marketParam]);
+  }, [qParam, marketParam, effectiveVoiceId]);
 
   // Poll for status/niches. Bounded: a generation that never resolves
   // must not leave the tab polling this endpoint indefinitely.
@@ -184,7 +191,9 @@ function ResultsView() {
 
   function submitSearch(e: React.FormEvent) {
     e.preventDefault();
-    router.push(`/results?q=${encodeURIComponent(inputValue.trim() || "home coffee equipment")}`);
+    const params = new URLSearchParams({ q: inputValue.trim() || "home coffee equipment" });
+    if (activeVoiceId) params.set("voice", activeVoiceId);
+    router.push(`/results?${params.toString()}`);
   }
 
   const statusLine =
@@ -212,12 +221,14 @@ function ResultsView() {
           Re-scout
         </button>
       </form>
+      <BrandVoiceSelector />
 
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: 24, margin: "40px 0 10px" }}>
         <h1 className="serif" style={{ fontWeight: 400, fontSize: 44, lineHeight: 1.1, margin: 0, letterSpacing: "-0.01em" }}>
           {query ? `Underserved corners of ${query}` : "Underserved corners"}
         </h1>
         <span className="mono" style={{ fontSize: 11, color: "var(--muted)", whiteSpace: "nowrap" }}>
+          {activeVoice ? `Voice: ${activeVoice.name} · ` : ""}
           {status === "ready" ? `${niches.length} niches scored` : ""}
         </span>
       </div>

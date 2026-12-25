@@ -14,27 +14,52 @@ datasource db {
 }
 
 model User {
-  id           String       @id @default(cuid())
-  email        String       @unique
-  passwordHash String
-  credits      Int          @default(2)
-  createdAt    DateTime     @default(now())
-  unlocks      Unlock[]
-  creditTxns   CreditTxn[]
+  id                 String              @id @default(cuid())
+  email              String              @unique
+  passwordHash       String
+  credits            Int                 @default(2)
+  createdAt          DateTime            @default(now())
+  unlocks            Unlock[]
+  creditTxns         CreditTxn[]
+  brandVoiceProfiles BrandVoiceProfile[]
 }
 
-// One row per distinct topic a user has scouted. Acts as a cache so
-// re-searching the same topic doesn't re-spend AI/search calls.
+model BrandVoiceProfile {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String
+  toneDescriptors String[] @default([])
+  audienceVoice   String   @default("")
+  styleRules      String[] @default([])
+  visualStyleCues String   @default("")
+  bannedTerms     String[] @default([])
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  markets         Market[]
+
+  @@index([userId])
+}
+
+// One row per distinct (topic, voiceFingerprint) pair a user has scouted.
+// Unscoped default searches use voiceFingerprint = "" so customized runs
+// never overwrite shared default results.
 model Market {
-  id         String   @id @default(cuid())
-  query      String   @unique
-  status     String   @default("pending") // pending | ready | error
-  errorMsg   String?
-  createdAt  DateTime @default(now())
+  id                  String             @id @default(cuid())
+  query               String
+  voiceFingerprint    String             @default("")
+  brandVoiceProfileId String?
+  brandVoiceProfile   BrandVoiceProfile? @relation(fields: [brandVoiceProfileId], references: [id], onDelete: SetNull)
+  status              String             @default("pending") // pending | ready | error
+  errorMsg            String?
+  createdAt           DateTime           @default(now())
   // Used to detect generations that died mid-flight and are stuck
   // "pending" — see STALE_PENDING_MS.
-  updatedAt  DateTime @updatedAt
-  niches     Niche[]
+  updatedAt           DateTime           @updatedAt
+  niches              Niche[]
+
+  @@unique([query, voiceFingerprint])
+  @@index([query])
 }
 
 model Niche {

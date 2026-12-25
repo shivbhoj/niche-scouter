@@ -14,6 +14,7 @@ export async function resetDb() {
   await db.creditTxn.deleteMany();
   await db.niche.deleteMany();
   await db.market.deleteMany();
+  await db.brandVoiceProfile.deleteMany();
   await db.user.deleteMany();
 }
 
