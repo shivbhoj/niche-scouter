@@ -46,6 +46,9 @@ export async function GET(req: NextRequest) {
       demand: n.demand,
       revenue: n.revenue,
       revenueNote: n.revenueNote,
+      editorialStatus: n.editorialStatus ?? "DRAFT",
+      reviewerId: n.reviewerId ?? null,
+      reviewedAt: n.reviewedAt ? n.reviewedAt.toISOString() : null,
       owned: owned.has(n.id),
     })),
   });

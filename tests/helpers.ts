@@ -29,7 +29,11 @@ export async function makeUser(credits: number) {
   });
 }
 
-export async function makeMarketWithNiches(nicheCount: number, query?: string) {
+export async function makeMarketWithNiches(
+  nicheCount: number,
+  query?: string,
+  editorialStatus: "DRAFT" | "IN_REVIEW" | "APPROVED" = "APPROVED"
+) {
   const market = await db.market.create({
     data: { query: query ?? `topic-${seq++}-${Date.now()}`, status: "ready" },
   });
@@ -46,6 +50,9 @@ export async function makeMarketWithNiches(nicheCount: number, query?: string) {
           revenue: "$1k/mo",
           revenueNote: "note",
           reportJson: JSON.stringify({ name: `Niche ${i}` }),
+          editorialStatus,
+          reviewerId: editorialStatus === "APPROVED" ? "editor@example.com" : null,
+          reviewedAt: editorialStatus === "APPROVED" ? new Date() : null,
         },
       })
     );

@@ -31,7 +31,7 @@ export async function grantCredits(
 
 export type UnlockResult =
   | { ok: true; alreadyOwned: boolean }
-  | { ok: false; reason: "no_credits" };
+  | { ok: false; reason: "no_credits" | "not_approved" };
 
 /**
  * Spend one credit to unlock a niche, or report that the user can't.
@@ -53,6 +53,13 @@ export async function unlockNiche(userId: string, nicheId: string): Promise<Unlo
     where: { userId_nicheId: { userId, nicheId } },
   });
   if (owned) return { ok: true, alreadyOwned: true };
+
+  const niche = await db.niche.findUnique({
+    where: { id: nicheId },
+  });
+  if (!niche || niche.editorialStatus !== "APPROVED") {
+    return { ok: false, reason: "not_approved" };
+  }
 
   const spent = await db.user.updateMany({
     where: { id: userId, credits: { gt: 0 } },

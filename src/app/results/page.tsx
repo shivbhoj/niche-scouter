@@ -4,6 +4,8 @@ import { Suspense, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAppUi } from "@/lib/app-ui";
 
+import type { EditorialStatus } from "@/lib/types";
+
 interface NicheTeaser {
   id: string;
   rank: number;
@@ -12,6 +14,9 @@ interface NicheTeaser {
   demand: number;
   revenue: string;
   revenueNote: string;
+  editorialStatus: EditorialStatus;
+  reviewerId: string | null;
+  reviewedAt: string | null;
   owned: boolean;
 }
 
@@ -49,6 +54,7 @@ function ResultsView() {
   const marketParam = searchParams.get("market");
   const revealParam = searchParams.get("reveal");
   const paywallParam = searchParams.get("paywall");
+  const reviewRequiredParam = searchParams.get("reviewRequired");
 
   const [query, setQuery] = useState(qParam ?? "");
   const [inputValue, setInputValue] = useState("");
@@ -174,12 +180,25 @@ function ResultsView() {
       router.push(`/report/${marketId}/${n.rank}`);
       return;
     }
+    if (n.editorialStatus !== "APPROVED") {
+      return;
+    }
     const pending = { marketId, rank: n.rank, nicheName: n.name };
     if (!me.signedIn) {
       openAuth(pending);
       return;
     }
     router.push(`/report/${marketId}/${n.rank}`);
+  }
+
+  function openEditorialReview(n: NicheTeaser) {
+    if (!marketId) return;
+    const pending = { marketId, rank: n.rank, nicheName: n.name };
+    if (!me.signedIn) {
+      openAuth(pending);
+      return;
+    }
+    router.push(`/report/${marketId}/${n.rank}?review=1`);
   }
 
   function submitSearch(e: React.FormEvent) {
@@ -226,22 +245,62 @@ function ResultsView() {
         {statusLine}
       </div>
 
+      {reviewRequiredParam && (
+        <div
+          className="mono"
+          style={{
+            marginTop: 20,
+            padding: "14px 18px",
+            border: "1px solid var(--hairline)",
+            background: "#fffbeb",
+            color: "#92400e",
+            borderRadius: 4,
+            fontSize: 11,
+          }}
+        >
+          Niche {String(reviewRequiredParam).padStart(2, "0")} is still pending editorial approval. Complete review and approve the report before paid unlock.
+        </div>
+      )}
+
       <div style={{ display: "grid", gridTemplateColumns: "repeat(2, 1fr)", gap: 20, marginTop: 28 }}>
         {niches.map((n) => (
-          <NicheCard key={n.id} n={n} signedIn={me.signedIn} credits={me.credits} onReveal={() => reveal(n)} />
+          <NicheCard
+            key={n.id}
+            n={n}
+            signedIn={me.signedIn}
+            credits={me.credits}
+            onReveal={() => reveal(n)}
+            onReview={() => openEditorialReview(n)}
+          />
         ))}
       </div>
     </main>
   );
 }
 
+function editorialBadgeStyle(status: EditorialStatus) {
+  if (status === "APPROVED") {
+    return { color: "var(--ok-fg)", background: "var(--ok-bg)", label: "Approved" };
+  }
+  if (status === "IN_REVIEW") {
+    return { color: "#92400e", background: "#fef3c7", label: "In review" };
+  }
+  return { color: "#475569", background: "#f1f5f9", label: "Draft" };
+}
+
 function NicheCard({
-  n, signedIn, credits, onReveal,
+  n, signedIn, credits, onReveal, onReview,
 }: {
-  n: NicheTeaser; signedIn: boolean; credits: number; onReveal: () => void;
+  n: NicheTeaser; signedIn: boolean; credits: number; onReveal: () => void; onReview: () => void;
 }) {
+  const isApproved = n.editorialStatus === "APPROVED";
+  const canUnlockOrRead = n.owned || isApproved;
+  const badge = editorialBadgeStyle(n.editorialStatus);
+
   const revealLabel = n.owned
     ? "Open full report →"
+    : !isApproved
+    ? "Pending editorial approval"
     : signedIn
     ? credits > 0
       ? "Reveal full report · uses 1 credit"
@@ -250,21 +309,34 @@ function NicheCard({
 
   return (
     <div className="card-hover" style={{ display: "flex", flexDirection: "column", padding: 28, border: "1px solid var(--hairline)", borderRadius: 4, background: "#fff" }}>
-      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, marginBottom: 14 }}>
         <span className="mono" style={{ fontSize: 10, letterSpacing: "0.14em", textTransform: "uppercase", color: "var(--muted)" }}>
           Niche {String(n.rank).padStart(2, "0")}
         </span>
-        <span
-          className="mono"
-          style={{
-            fontSize: 9, letterSpacing: "0.12em", textTransform: "uppercase", padding: "5px 9px", borderRadius: 999,
-            border: "1px solid var(--hairline)",
-            color: n.owned ? "var(--ok-fg)" : "var(--muted)",
-            background: n.owned ? "var(--ok-bg)" : "var(--bg)",
-          }}
-        >
-          {n.owned ? "Unlocked" : "Preview"}
-        </span>
+        <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+          <span
+            className="mono"
+            style={{
+              fontSize: 9, letterSpacing: "0.12em", textTransform: "uppercase", padding: "5px 9px", borderRadius: 999,
+              border: "1px solid var(--hairline)",
+              color: badge.color,
+              background: badge.background,
+            }}
+          >
+            {badge.label}
+          </span>
+          <span
+            className="mono"
+            style={{
+              fontSize: 9, letterSpacing: "0.12em", textTransform: "uppercase", padding: "5px 9px", borderRadius: 999,
+              border: "1px solid var(--hairline)",
+              color: n.owned ? "var(--ok-fg)" : "var(--muted)",
+              background: n.owned ? "var(--ok-bg)" : "var(--bg)",
+            }}
+          >
+            {n.owned ? "Unlocked" : "Preview"}
+          </span>
+        </div>
       </div>
       <h3 className="serif" style={{ fontWeight: 400, fontSize: 29, lineHeight: 1.15, margin: "0 0 10px" }}>{n.name}</h3>
       <p style={{ fontSize: 14, lineHeight: 1.6, color: "var(--ink-soft)", margin: "0 0 22px" }}>{n.teaser}</p>
@@ -300,11 +372,39 @@ function NicheCard({
       )}
       <button
         onClick={onReveal}
-        className="btn-hover"
-        style={{ marginTop: 20, padding: 13, background: "var(--ink)", color: "var(--bg)", border: "none", borderRadius: 999, fontSize: 13, cursor: "pointer" }}
+        disabled={!canUnlockOrRead}
+        className={canUnlockOrRead ? "btn-hover" : undefined}
+        style={{
+          marginTop: 20,
+          padding: 13,
+          background: canUnlockOrRead ? "var(--ink)" : "var(--bg-alt)",
+          color: canUnlockOrRead ? "var(--bg)" : "var(--muted)",
+          border: canUnlockOrRead ? "none" : "1px solid var(--hairline)",
+          borderRadius: 999,
+          fontSize: 13,
+          cursor: canUnlockOrRead ? "pointer" : "not-allowed",
+        }}
       >
         {revealLabel}
       </button>
+      {!isApproved && (
+        <button
+          onClick={onReview}
+          className="mono"
+          style={{
+            marginTop: 10,
+            padding: "9px 14px",
+            background: "transparent",
+            color: "var(--ink)",
+            border: "1px solid var(--hairline)",
+            borderRadius: 999,
+            fontSize: 11,
+            cursor: "pointer",
+          }}
+        >
+          Open editorial review & edit →
+        </button>
+      )}
     </div>
   );
 }
