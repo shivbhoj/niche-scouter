@@ -13,8 +13,23 @@ interface UserRecord {
 interface MarketRecord {
   id: string;
   query: string;
+  voiceFingerprint: string;
+  brandVoiceProfileId: string | null;
   status: string;
   errorMsg: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+interface BrandVoiceProfileRecord {
+  id: string;
+  userId: string;
+  name: string;
+  toneDescriptors: string[];
+  audienceVoice: string;
+  styleRules: string[];
+  visualStyleCues: string;
+  bannedTerms: string[];
   createdAt: Date;
   updatedAt: Date;
 }
@@ -53,6 +68,7 @@ function makeId(prefix: string) {
 
 class InMemoryDatabase {
   users: Map<string, UserRecord> = new Map();
+  brandVoiceProfiles: Map<string, BrandVoiceProfileRecord> = new Map();
   markets: Map<string, MarketRecord> = new Map();
   niches: Map<string, NicheRecord> = new Map();
   unlocks: Map<string, UnlockRecord> = new Map();
@@ -70,6 +86,8 @@ class InMemoryDatabase {
       this.markets.set(marketId, {
         id: marketId,
         query,
+        voiceFingerprint: "",
+        brandVoiceProfileId: null,
         status: "ready",
         errorMsg: null,
         createdAt: now,
@@ -182,17 +200,164 @@ class InMemoryDatabase {
     },
   };
 
+  brandVoiceProfile = {
+    findMany: async (args: {
+      where?: { userId?: string };
+      orderBy?: { updatedAt?: "desc" | "asc"; createdAt?: "desc" | "asc" };
+    } = {}) => {
+      let list = Array.from(this.brandVoiceProfiles.values());
+      if (args.where?.userId) {
+        list = list.filter((p) => p.userId === args.where!.userId);
+      }
+      if (args.orderBy?.updatedAt) {
+        const dir = args.orderBy.updatedAt === "asc" ? 1 : -1;
+        list.sort((a, b) => dir * (a.updatedAt.getTime() - b.updatedAt.getTime()));
+      } else if (args.orderBy?.createdAt) {
+        const dir = args.orderBy.createdAt === "asc" ? 1 : -1;
+        list.sort((a, b) => dir * (a.createdAt.getTime() - b.createdAt.getTime()));
+      }
+      return list.map((p) => ({
+        ...p,
+        toneDescriptors: [...p.toneDescriptors],
+        styleRules: [...p.styleRules],
+        bannedTerms: [...p.bannedTerms],
+      }));
+    },
+    findFirst: async (args: { where: { id?: string; userId?: string } }) => {
+      for (const p of this.brandVoiceProfiles.values()) {
+        if (args.where.id && p.id !== args.where.id) continue;
+        if (args.where.userId && p.userId !== args.where.userId) continue;
+        return {
+          ...p,
+          toneDescriptors: [...p.toneDescriptors],
+          styleRules: [...p.styleRules],
+          bannedTerms: [...p.bannedTerms],
+        };
+      }
+      return null;
+    },
+    findUnique: async (args: { where: { id: string } }) => {
+      const p = this.brandVoiceProfiles.get(args.where.id);
+      if (!p) return null;
+      return {
+        ...p,
+        toneDescriptors: [...p.toneDescriptors],
+        styleRules: [...p.styleRules],
+        bannedTerms: [...p.bannedTerms],
+      };
+    },
+    create: async (args: {
+      data: {
+        userId: string;
+        name: string;
+        toneDescriptors?: string[];
+        audienceVoice?: string;
+        styleRules?: string[];
+        visualStyleCues?: string;
+        bannedTerms?: string[];
+      };
+    }) => {
+      const id = makeId("voice");
+      const now = new Date();
+      const record: BrandVoiceProfileRecord = {
+        id,
+        userId: args.data.userId,
+        name: args.data.name,
+        toneDescriptors: [...(args.data.toneDescriptors ?? [])],
+        audienceVoice: args.data.audienceVoice ?? "",
+        styleRules: [...(args.data.styleRules ?? [])],
+        visualStyleCues: args.data.visualStyleCues ?? "",
+        bannedTerms: [...(args.data.bannedTerms ?? [])],
+        createdAt: now,
+        updatedAt: now,
+      };
+      this.brandVoiceProfiles.set(id, record);
+      return {
+        ...record,
+        toneDescriptors: [...record.toneDescriptors],
+        styleRules: [...record.styleRules],
+        bannedTerms: [...record.bannedTerms],
+      };
+    },
+    update: async (args: {
+      where: { id: string };
+      data: {
+        name?: string;
+        toneDescriptors?: string[];
+        audienceVoice?: string;
+        styleRules?: string[];
+        visualStyleCues?: string;
+        bannedTerms?: string[];
+      };
+    }) => {
+      const p = this.brandVoiceProfiles.get(args.where.id);
+      if (!p) throw new Error(`BrandVoiceProfile not found: ${args.where.id}`);
+      if (args.data.name !== undefined) p.name = args.data.name;
+      if (args.data.toneDescriptors !== undefined) p.toneDescriptors = [...args.data.toneDescriptors];
+      if (args.data.audienceVoice !== undefined) p.audienceVoice = args.data.audienceVoice;
+      if (args.data.styleRules !== undefined) p.styleRules = [...args.data.styleRules];
+      if (args.data.visualStyleCues !== undefined) p.visualStyleCues = args.data.visualStyleCues;
+      if (args.data.bannedTerms !== undefined) p.bannedTerms = [...args.data.bannedTerms];
+      p.updatedAt = new Date();
+      return {
+        ...p,
+        toneDescriptors: [...p.toneDescriptors],
+        styleRules: [...p.styleRules],
+        bannedTerms: [...p.bannedTerms],
+      };
+    },
+    delete: async (args: { where: { id: string } }) => {
+      const p = this.brandVoiceProfiles.get(args.where.id);
+      if (!p) throw new Error(`BrandVoiceProfile not found: ${args.where.id}`);
+      this.brandVoiceProfiles.delete(args.where.id);
+      for (const m of this.markets.values()) {
+        if (m.brandVoiceProfileId === args.where.id) {
+          m.brandVoiceProfileId = null;
+        }
+      }
+      return { ...p };
+    },
+    deleteMany: async (args?: { where?: { id?: string; userId?: string } }) => {
+      let count = 0;
+      for (const [id, p] of this.brandVoiceProfiles.entries()) {
+        if (args?.where?.id && p.id !== args.where.id) continue;
+        if (args?.where?.userId && p.userId !== args.where.userId) continue;
+        this.brandVoiceProfiles.delete(id);
+        count++;
+      }
+      return { count };
+    },
+  };
+
   market = {
     findUnique: async (args: {
-      where: { id?: string; query?: string };
+      where: {
+        id?: string;
+        query?: string;
+        query_voiceFingerprint?: { query: string; voiceFingerprint: string };
+      };
       include?: { niches?: { orderBy?: { rank: "asc" } } };
     }) => {
       let found: MarketRecord | null = null;
       if (args.where.id) {
         found = this.markets.get(args.where.id) ?? null;
+      } else if (args.where.query_voiceFingerprint) {
+        const { query, voiceFingerprint } = args.where.query_voiceFingerprint;
+        for (const m of this.markets.values()) {
+          if (
+            m.query.toLowerCase() === query.toLowerCase() &&
+            m.voiceFingerprint === voiceFingerprint
+          ) {
+            found = m;
+            break;
+          }
+        }
       } else if (args.where.query) {
         for (const m of this.markets.values()) {
-          if (m.query.toLowerCase() === args.where.query.toLowerCase()) {
+          if (
+            m.query.toLowerCase() === args.where.query.toLowerCase() &&
+            m.voiceFingerprint === ""
+          ) {
             found = m;
             break;
           }
@@ -209,20 +374,38 @@ class InMemoryDatabase {
       return { ...found };
     },
     findUniqueOrThrow: async (args: {
-      where: { id?: string; query?: string };
+      where: {
+        id?: string;
+        query?: string;
+        query_voiceFingerprint?: { query: string; voiceFingerprint: string };
+      };
       include?: { niches?: { orderBy?: { rank: "asc" } } };
     }) => {
       const res = await this.market.findUnique(args);
       if (!res) throw new Error("Market not found");
       return res;
     },
-    create: async (args: { data: { query: string; status?: string } }) => {
+    create: async (args: {
+      data: {
+        query: string;
+        voiceFingerprint?: string;
+        brandVoiceProfileId?: string | null;
+        status?: string;
+      };
+    }) => {
+      const fp = args.data.voiceFingerprint ?? "";
       for (const m of this.markets.values()) {
-        if (m.query.toLowerCase() === args.data.query.toLowerCase()) {
-          throw new Prisma.PrismaClientKnownRequestError("Unique constraint failed on the fields: (`query`)", {
-            code: "P2002",
-            clientVersion: "6.19.3",
-          });
+        if (
+          m.query.toLowerCase() === args.data.query.toLowerCase() &&
+          m.voiceFingerprint === fp
+        ) {
+          throw new Prisma.PrismaClientKnownRequestError(
+            "Unique constraint failed on the fields: (`query`,`voiceFingerprint`)",
+            {
+              code: "P2002",
+              clientVersion: "6.19.3",
+            }
+          );
         }
       }
       const id = makeId("market");
@@ -230,6 +413,8 @@ class InMemoryDatabase {
       const market: MarketRecord = {
         id,
         query: args.data.query,
+        voiceFingerprint: fp,
+        brandVoiceProfileId: args.data.brandVoiceProfileId ?? null,
         status: args.data.status ?? "pending",
         errorMsg: null,
         createdAt: now,

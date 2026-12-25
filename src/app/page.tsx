@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useAppUi } from "@/lib/app-ui";
 import { EXAMPLE_MARKETS } from "@/lib/ai/seed-data";
 import { PLANS } from "@/lib/stripe";
+import { BrandVoiceSelector } from "@/components/brand-voice-selector";
 
 // Every figure here is measured against the real research pipeline —
 // see `npm run validate:ai`. Don't add a stat the product can't back.
@@ -23,12 +24,14 @@ const STEPS = [
 
 export default function LandingPage() {
   const router = useRouter();
-  const { openAuth, openPaywall } = useAppUi();
+  const { openAuth, openPaywall, activeVoiceId } = useAppUi();
   const [query, setQuery] = useState("");
 
   function search(q: string) {
     const trimmed = q.trim() || EXAMPLE_MARKETS[0];
-    router.push(`/results?q=${encodeURIComponent(trimmed)}`);
+    const params = new URLSearchParams({ q: trimmed });
+    if (activeVoiceId) params.set("voice", activeVoiceId);
+    router.push(`/results?${params.toString()}`);
   }
 
   return (
@@ -94,6 +97,7 @@ export default function LandingPage() {
               </span>
             ))}
           </div>
+          <BrandVoiceSelector />
         </form>
       </section>
 
