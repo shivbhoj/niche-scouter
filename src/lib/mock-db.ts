@@ -47,6 +47,39 @@ interface CreditTxnRecord {
   createdAt: Date;
 }
 
+type MarketScalarSelect = Partial<Record<keyof MarketRecord, boolean>>;
+type NicheScalarSelect = Partial<Record<keyof NicheRecord, boolean>>;
+type UnlockScalarSelect = Partial<Record<keyof UnlockRecord, boolean>>;
+
+interface MarketSelect extends MarketScalarSelect {
+  niches?:
+    | boolean
+    | {
+        orderBy?: { rank?: "asc" | "desc" };
+        select?: NicheScalarSelect;
+      };
+}
+
+interface UnlockSelect extends UnlockScalarSelect {
+  niche?:
+    | boolean
+    | {
+        select?: NicheScalarSelect & {
+          market?: boolean | { select?: MarketScalarSelect };
+        };
+      };
+}
+
+function pickFields<T extends object>(record: T, select: Record<string, unknown>): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(select)) {
+    if (value === true && key in record) {
+      out[key] = (record as Record<string, unknown>)[key];
+    }
+  }
+  return out;
+}
+
 function makeId(prefix: string) {
   return `${prefix}_${Math.random().toString(36).substring(2, 9)}_${Date.now().toString(36)}`;
 }
@@ -185,7 +218,8 @@ class InMemoryDatabase {
   market = {
     findUnique: async (args: {
       where: { id?: string; query?: string };
-      include?: { niches?: { orderBy?: { rank: "asc" } } };
+      include?: { niches?: boolean | { orderBy?: { rank?: "asc" | "desc" } } };
+      select?: MarketSelect;
     }) => {
       let found: MarketRecord | null = null;
       if (args.where.id) {
@@ -200,17 +234,36 @@ class InMemoryDatabase {
       }
       if (!found) return null;
 
-      if (args.include?.niches) {
-        const nichesList = Array.from(this.niches.values())
+      const getNiches = (opts?: { orderBy?: { rank?: "asc" | "desc" }; select?: NicheScalarSelect }) => {
+        const dir = opts?.orderBy?.rank === "desc" ? -1 : 1;
+        const list = Array.from(this.niches.values())
           .filter((n) => n.marketId === found!.id)
-          .sort((a, b) => a.rank - b.rank);
-        return { ...found, niches: nichesList };
+          .sort((a, b) => dir * (a.rank - b.rank));
+        if (opts?.select) {
+          return list.map((n) => pickFields(n, opts.select!));
+        }
+        return list.map((n) => ({ ...n }));
+      };
+
+      if (args.select) {
+        const result = pickFields(found, args.select as Record<string, unknown>);
+        if (args.select.niches) {
+          const nichesOpt = typeof args.select.niches === "object" ? args.select.niches : undefined;
+          result.niches = getNiches(nichesOpt);
+        }
+        return result;
+      }
+
+      if (args.include?.niches) {
+        const nichesOpt = typeof args.include.niches === "object" ? args.include.niches : undefined;
+        return { ...found, niches: getNiches(nichesOpt) };
       }
       return { ...found };
     },
     findUniqueOrThrow: async (args: {
       where: { id?: string; query?: string };
-      include?: { niches?: { orderBy?: { rank: "asc" } } };
+      include?: { niches?: boolean | { orderBy?: { rank?: "asc" | "desc" } } };
+      select?: MarketSelect;
     }) => {
       const res = await this.market.findUnique(args);
       if (!res) throw new Error("Market not found");
@@ -254,19 +307,25 @@ class InMemoryDatabase {
   niche = {
     findUnique: async (args: {
       where: { id?: string; marketId_rank?: { marketId: string; rank: number } };
+      select?: NicheScalarSelect;
     }) => {
+      let found: NicheRecord | null = null;
       if (args.where.id) {
-        return this.niches.get(args.where.id) ?? null;
-      }
-      if (args.where.marketId_rank) {
+        found = this.niches.get(args.where.id) ?? null;
+      } else if (args.where.marketId_rank) {
         const { marketId, rank } = args.where.marketId_rank;
         for (const n of this.niches.values()) {
           if (n.marketId === marketId && n.rank === rank) {
-            return { ...n };
+            found = n;
+            break;
           }
         }
       }
-      return null;
+      if (!found) return null;
+      if (args.select) {
+        return pickFields(found, args.select as Record<string, unknown>);
+      }
+      return { ...found };
     },
     findMany: async (args: { where: { marketId: string } }) => {
       return Array.from(this.niches.values())
@@ -306,13 +365,18 @@ class InMemoryDatabase {
       return null;
     },
     findMany: async (args: {
-      where: { userId: string; niche?: { marketId?: string } };
-      select?: { nicheId?: boolean };
-      orderBy?: { createdAt: "desc" | "asc" };
-      include?: { niche?: { include?: { market?: boolean } } };
-    }) => {
-      let list = Array.from(this.unlocks.values()).filter((u) => u.userId === args.where.userId);
-      if (args.where.niche?.marketId) {
+      where?: { userId?: string; niche?: { marketId?: string } };
+      select?: UnlockSelect;
+      orderBy?: { createdAt?: "desc" | "asc" };
+      skip?: number;
+      take?: number;
+      include?: { niche?: boolean | { include?: { market?: boolean } } };
+    } = {}) => {
+      let list = Array.from(this.unlocks.values());
+      if (args.where?.userId !== undefined) {
+        list = list.filter((u) => u.userId === args.where!.userId);
+      }
+      if (args.where?.niche?.marketId) {
         const targetMarketId = args.where.niche.marketId;
         list = list.filter((u) => {
           const n = this.niches.get(u.nicheId);
@@ -325,15 +389,49 @@ class InMemoryDatabase {
         return dir * (a.createdAt.getTime() - b.createdAt.getTime());
       });
 
-      if (args.select?.nicheId) {
-        return list.map((u) => ({ nicheId: u.nicheId }));
+      const skip = typeof args.skip === "number" ? Math.max(0, args.skip) : 0;
+      if (typeof args.take === "number") {
+        list = list.slice(skip, skip + Math.max(0, args.take));
+      } else if (skip > 0) {
+        list = list.slice(skip);
+      }
+
+      if (args.select) {
+        return list.map((u) => {
+          const row = pickFields(u, args.select as Record<string, unknown>);
+          if (args.select?.niche) {
+            const niche = this.niches.get(u.nicheId);
+            if (!niche) {
+              row.niche = null;
+            } else if (args.select.niche === true) {
+              row.niche = { ...niche };
+            } else if (args.select.niche.select) {
+              const nicheSelect = args.select.niche.select;
+              const projectedNiche = pickFields(niche, nicheSelect as Record<string, unknown>);
+              if (nicheSelect.market) {
+                const market = this.markets.get(niche.marketId);
+                if (!market) {
+                  projectedNiche.market = null;
+                } else if (nicheSelect.market === true) {
+                  projectedNiche.market = { ...market };
+                } else if (nicheSelect.market.select) {
+                  projectedNiche.market = pickFields(market, nicheSelect.market.select as Record<string, unknown>);
+                }
+              }
+              row.niche = projectedNiche;
+            } else {
+              row.niche = { ...niche };
+            }
+          }
+          return row;
+        });
       }
 
       if (args.include?.niche) {
         return list.map((u) => {
           const niche = this.niches.get(u.nicheId);
           let market: MarketRecord | undefined;
-          if (niche && args.include?.niche && typeof args.include.niche === "object" && args.include.niche.include?.market) {
+          if (niche && typeof args.include?.niche === "object" && args.include.niche.include?.market) {
             market = this.markets.get(niche.marketId);
           }
           return {
@@ -344,6 +442,20 @@ class InMemoryDatabase {
       }
 
       return list.map((u) => ({ ...u }));
+    },
+    count: async (args?: { where?: { userId?: string; niche?: { marketId?: string } } }) => {
+      let list = Array.from(this.unlocks.values());
+      if (args?.where?.userId !== undefined) {
+        list = list.filter((u) => u.userId === args.where!.userId);
+      }
+      if (args?.where?.niche?.marketId) {
+        const targetMarketId = args.where.niche.marketId;
+        list = list.filter((u) => {
+          const n = this.niches.get(u.nicheId);
+          return n && n.marketId === targetMarketId;
+        });
+      }
+      return list.length;
     },
     create: async (args: { data: { userId: string; nicheId: string } }) => {
       for (const u of this.unlocks.values()) {

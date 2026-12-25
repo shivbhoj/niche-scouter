@@ -9,7 +9,24 @@ export async function GET(req: NextRequest) {
 
   const market = await db.market.findUnique({
     where: { id: marketId },
-    include: { niches: { orderBy: { rank: "asc" } } },
+    select: {
+      status: true,
+      query: true,
+      errorMsg: true,
+      updatedAt: true,
+      niches: {
+        orderBy: { rank: "asc" },
+        select: {
+          id: true,
+          rank: true,
+          name: true,
+          teaser: true,
+          demand: true,
+          revenue: true,
+          revenueNote: true,
+        },
+      },
+    },
   });
   if (!market) return NextResponse.json({ error: "not found" }, { status: 404 });
 
