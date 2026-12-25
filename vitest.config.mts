@@ -10,6 +10,11 @@ export default defineConfig({
     // row state, so they must not interleave across worker processes.
     fileParallelism: false,
     include: ["tests/**/*.test.ts"],
+    server: {
+      deps: {
+        inline: ["next-auth"],
+      },
+    },
   },
   resolve: {
     alias: { "@": path.resolve(rootDir, "./src") },
