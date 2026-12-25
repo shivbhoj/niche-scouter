@@ -40,6 +40,7 @@ export async function GET(req: NextRequest) {
     if (meta.marketId && meta.rank) {
       const niche = await db.niche.findUnique({
         where: { marketId_rank: { marketId: meta.marketId, rank: Number(meta.rank) } },
+        select: { id: true },
       });
       if (niche) {
         await unlockNiche(userId, niche.id);

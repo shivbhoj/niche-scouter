@@ -66,6 +66,8 @@ model Unlock {
   @@unique([userId, nicheId])
   // The results page asks "which of these niches does this user own?"
   @@index([nicheId])
+  // The dashboard paginates a user's unlocks ordered by createdAt desc.
+  @@index([userId, createdAt])
 }
 
 model CreditTxn {
